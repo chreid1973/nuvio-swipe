@@ -1,1 +1,1 @@
-{"name":"nuvio-swipe","version":"0.1.2","private":true,"type":"module","scripts":{"dev":"wrangler dev","deploy":"wrangler deploy","test":"node --test"},"devDependencies":{"wrangler":"^4.0.0"}}
+{"name":"nuvio-swipe","version":"0.1.3","private":true,"type":"module","scripts":{"dev":"wrangler dev","deploy":"wrangler deploy","test":"node --test"},"devDependencies":{"wrangler":"^4.0.0"}}

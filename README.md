@@ -1,6 +1,6 @@
 # Nuvio Swipe by 3 Hole Punch Media
 
-v0.1.2 isolated write test. A mobile-first movie discovery companion, inspired by a community request. Independent of Nuvio.
+v0.1.3 mobile layout redesign with isolated write test. A mobile-first movie discovery companion, inspired by a community request. Independent of Nuvio.
 
 ## Fastest deployment
 
@@ -29,6 +29,10 @@ No TMDB token is needed. Connect to your Nuvio account, choose a non-primary unl
 Tap the Interstellar (2014) button and confirm to add that one film to Plan to Watch. Tap The Matrix (1999) and confirm to mark that one film watched. Each action checks the selected profile number and freshly returned name and lock state, reads existing records, sends only one fixed movie, and checks the resulting Nuvio record. Existing expected records are not overwritten. Other data in the test profile blocks writes. Confirm both entries in the official app on the same Test profile; if the write cannot be confirmed, check the official app and refresh before trying again. Delete test entries manually if desired. There is no automatic undo or delete operation.
 
 Cards remain read-only while connected. No arbitrary movie or bulk writes are exposed in this release. Credentials travel directly to api.nuvio.tv over HTTPS, never via the Worker. Password and tokens are not persisted; disconnect clears locally held session data. It does not revoke tokens on Nuvio. Restrict the test deployment to your own use.
+
+## Mobile layout (v0.1.3)
+
+The discovery card fills the available dynamic viewport and its action controls stay below the card, rather than below a scrolling page. Discovery settings are grouped in a dialog. Six sample movie poster paths come from the corresponding public TMDB movie pages; live discovery still requires TMDB_TOKEN. Nuvio profile inspection and the guarded v0.1.2 write test are unchanged.
 
 ## Behavior and limitations
 

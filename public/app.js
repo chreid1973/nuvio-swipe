@@ -1,20 +1,20 @@
-import {Nuvio,identities,isTestProfile,allowedTestData,testRecordPresent,TEST_MOVIES} from './nuvio.js?v=0.1.2';
+import {Nuvio,identities,isTestProfile,allowedTestData,testRecordPresent,TEST_MOVIES} from './nuvio.js?v=0.1.3';
 const $=id=>document.getElementById(id), nuvio=new Nuvio();
 const load=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const demo=[
-{id:157336,title:'Interstellar',release_date:'2014-11-05',overview:'A group of explorers journeys beyond Earth in search of a new home for humanity.',genre_ids:[878,18]},
-{id:120467,title:'The Grand Budapest Hotel',release_date:'2014-03-07',overview:'A hotel concierge and his young protégé are swept into an unexpected adventure.',genre_ids:[35,18]},
-{id:603,title:'The Matrix',release_date:'1999-03-31',overview:'A computer hacker discovers that the world is not what it seems.',genre_ids:[28,878]},
-{id:329,title:'Jurassic Park',release_date:'1993-06-11',overview:'A visit to an extraordinary island theme park turns into a fight for survival.',genre_ids:[28,878]},
-{id:550,title:'Fight Club',release_date:'1999-10-15',overview:'An insomniac meets an unconventional stranger and begins questioning his own life.',genre_ids:[18]},
-{id:680,title:'Pulp Fiction',release_date:'1994-10-14',overview:'Several intertwined stories unfold in the Los Angeles criminal underworld.',genre_ids:[18,80]}
+{id:157336,poster_path:'/yQvGrMoipbRoddT0ZR8tPoR7NfX.jpg',imdb_id:'tt0816692',title:'Interstellar',release_date:'2014-11-05',overview:'A group of explorers journeys beyond Earth in search of a new home for humanity.',genre_ids:[878,18]},
+{id:120467,poster_path:'/eWdyYQreja6JGCzqHWXpWHDrrPo.jpg',imdb_id:'tt2278388',title:'The Grand Budapest Hotel',release_date:'2014-03-07',overview:'A hotel concierge and his young protégé are swept into an unexpected adventure.',genre_ids:[35,18]},
+{id:603,poster_path:'/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg',imdb_id:'tt0133093',title:'The Matrix',release_date:'1999-03-31',overview:'A computer hacker discovers that the world is not what it seems.',genre_ids:[28,878]},
+{id:329,poster_path:'/oU7Oq2kFAAlGqbU4VoAE36g4hoI.jpg',imdb_id:'tt0107290',title:'Jurassic Park',release_date:'1993-06-11',overview:'A visit to an extraordinary island theme park turns into a fight for survival.',genre_ids:[28,878]},
+{id:550,poster_path:'/jSziioSwPVrOy9Yow3XhWIBDjq1.jpg',imdb_id:'tt0137523',title:'Fight Club',release_date:'1999-10-15',overview:'An insomniac meets an unconventional stranger and begins questioning his own life.',genre_ids:[18]},
+{id:680,poster_path:'/vQWk5YBFWF4bZaofAbv0tShwBvQ.jpg',imdb_id:'tt0110912',title:'Pulp Fiction',release_date:'1994-10-14',overview:'Several intertwined stories unfold in the Los Angeles criminal underworld.',genre_ids:[18,80]}
 ].map(m=>({...m,demo:true}));
 let skipped=new Set(load('ns-skipped',[])), guest=load('ns-guest',{}), count=load('ns-count',0), client=load('ns-client',null);
 if(!client){client='nuvio-swipe-'+crypto.randomUUID();store('ns-client',client);}
 let live=false,profile=null,profileName="",profileData=null,writeBusy=false,dataPage=0,exclude=new Set(),queue=[],current=null,page=1,total=1,busy=false,undo=null,generation=0;
 const status=s=>{$('status').textContent=s};
-const enable=()=>{for(const id of ['watched','skip','save','details'])$(id).disabled=busy||!current||!!profile&&['watched','save'].includes(id);$('undo').disabled=busy||!undo;$('connect').disabled=busy;for(const id of ['mode','genre','decade','reset','retry'])$(id).disabled=busy;};
+const enable=()=>{for(const id of ['watched','skip','save','details'])$(id).disabled=busy||!current||!!profile&&['watched','save'].includes(id);$('undo').disabled=busy||!undo;$('connect').disabled=busy;for(const id of ['mode','genre','decade','reset','retry','openfilters','applyfilters'])$(id).disabled=busy;};
 function draw(){
   $('count').textContent=count;
   $('title').textContent=current?.title||'No more movies';
@@ -22,13 +22,20 @@ function draw(){
   $('year').textContent=current?.release_date?.slice(0,4)||'';
   $('rating').textContent=current?.vote_average?'TMDB '+current.vote_average.toFixed(1):'';
   $('runtime').textContent=current?.runtime?current.runtime+' min':'';
-  const p=current?.poster_path;$('poster').hidden=!p;$('fallback').hidden=!!p;if(p)$('poster').src='https://image.tmdb.org/t/p/w500'+p;else $('poster').removeAttribute('src');
+  const p=current?.poster_path;$('poster').alt=current?current.title+' poster':'';$('fallbacktext').textContent=busy?'Loading…':current?'Poster unavailable':'No movie to show';$('poster').hidden=!p;$('fallback').hidden=!!p;if(p){const url='https://image.tmdb.org/t/p/w500'+p;if($('poster').getAttribute('src')!==url)$('poster').src=url;else if($('poster').complete&&!$('poster').naturalWidth){$('poster').hidden=true;$('fallback').hidden=false;}}else $('poster').removeAttribute('src');
   $('retry').hidden=!!current;
   enable();
 }
 $('poster').addEventListener('error',()=>{$('poster').hidden=true;$('fallback').hidden=false});
 async function api(path){const r=await fetch('./api/'+path);const data=await r.json();if(!r.ok)throw Error(data.error||'Discovery unavailable');return data;}
 const filters=()=>({mode:$('mode').value,genre:$('genre').value,decade:$('decade').value});
+function filterSummary(){const f=filters();$('filtersummary').textContent=[$('mode').selectedOptions[0].textContent,f.genre!=='0'?$('genre').selectedOptions[0].textContent:'',f.decade!=='0'?$('decade').selectedOptions[0].textContent:''].filter(Boolean).join(' · ');}
+let previousFilters=null;
+$('openfilters').onclick=()=>{previousFilters=filters();$('filtersdialog').showModal();};
+$('applyfilters').onclick=()=>{previousFilters=null;$('filtersdialog').close();filterSummary();restart();};
+$('closefilters').onclick=()=>$('filtersdialog').close();
+$('filtersdialog').addEventListener('close',()=>{if(previousFilters){for(const id of ['mode','genre','decade'])$(id).value=previousFilters[id];previousFilters=null;filterSummary();}});
+$('about').onclick=()=>$('aboutdialog').showModal();$('closeabout').onclick=()=>$('aboutdialog').close();
 function filtered(m){return skipped.has(m.id)||(!profile&&guest[m.id])||identities(m).some(x=>exclude.has(x));}
 function demoFilter(){let {mode,genre,decade}=filters();return demo.filter(m=>(!Number(genre)||m.genre_ids.includes(Number(genre)))&&(!Number(decade)||Math.floor(Number(m.release_date.slice(0,4))/10)*10===Number(decade))&&(mode!=='classic'||Number(m.release_date.slice(0,4))<2000)&&mode!=='new'&&mode!=='gems');}
 async function next(gen=generation){
@@ -68,8 +75,7 @@ async function action(type){
 }
 $('watched').onclick=()=>action('watched');$('save').onclick=()=>action('save');$('skip').onclick=()=>action('skip');
 $('undo').onclick=()=>{if(busy||!undo)return;const {m,type}=undo;if(current)queue.unshift(current);if(type==='skip'){skipped.delete(m.id);store('ns-skipped',[...skipped]);}else{delete guest[m.id];store('ns-guest',guest);}current=m;undo=null;count=Math.max(0,count-1);store('ns-count',count);status('Local swipe reversed.');draw();};
-$('reset').onclick=()=>{skipped.clear();store('ns-skipped',[]);restart();};
-for(const id of ['mode','genre','decade'])$(id).onchange=()=>restart();
+$('reset').onclick=()=>{skipped.clear();store('ns-skipped',[]);previousFilters=null;$('filtersdialog').close();filterSummary();restart();};
 $('retry').onclick=restart;
 $('details').onclick=()=>{if(!current)return;$('infotitle').textContent=current.title;$('infotext').textContent=current.overview||'No description available.';$('info').showModal();};
 $('closeinfo').onclick=()=>$('info').close();
@@ -126,4 +132,4 @@ async function runWriteTest(action){
 $('testsave').onclick=()=>runWriteTest('save');
 $('testwatched').onclick=()=>runWriteTest('watched');
 $('activate').onclick=async()=>{$('activate').disabled=true;$('loginstatus').textContent='Reading library and watched records…';try{const id=Number($('profile').value);const name=$('profile').selectedOptions[0].textContent;const data=await nuvio.inspect(id);if(!$('login').open)return;profile=id;profileName=name;applyData(data);$('connection').textContent=(isTestProfile({profile_index:id,name})?'Test mode • ':'Read-only • ')+name;$('connect').textContent='Disconnect';$('viewdata').hidden=false;$('login').close();$('data').showModal();restart();}catch(e){$('loginstatus').textContent=e.message;}finally{$('activate').disabled=false;}};
-try{live=(await api('health')).tmdb===true;}catch{}$('source').textContent=live?'Live discovery powered by TMDB.':'Preview mode • sample movies only. Configure the TMDB Worker for live discovery.';await restart();
+try{live=(await api('health')).tmdb===true;}catch{}$('source').textContent=live?'TMDB discovery':'Preview · TMDB not configured';await restart();
