@@ -26,3 +26,33 @@ test('read-only profile inspection returns library and watched data without muta
   assert.equal(calls.find(c=>c.name==='sync_pull_library').body.p_profile_id,2);
   await assert.rejects(n.inspect(3),/locked or unavailable/);
 });
+
+test('fixed write-test checks target, confirms individual movie and never repeats a confirmed write',async()=>{
+  const {Nuvio,TEST_MOVIES}=await import('../public/nuvio.js');
+  const n=new Nuvio(),calls=[],library=[],watched=[];
+  n.rpc=async(name,body)=>{calls.push({name,body});if(name==='sync_pull_profiles')return [{profile_index:1,name:'Main'},{profile_index:2,name:'Test'},{profile_index:3,name:'Other'}];
+    if(name==='sync_pull_profile_locks')return [];
+    assert.equal(body.p_profile_id,2);
+    if(name==='sync_pull_library')return library;
+    if(name==='sync_pull_watched_items')return watched;
+    if(name==='sync_push_library_items'){assert.equal(body.p_items.length,1);assert.equal(body.p_items[0].content_id,TEST_MOVIES.save.imdb_id);library.push(body.p_items[0]);return null;}
+    if(name==='sync_push_watched_items'){assert.equal(body.p_items.length,1);assert.equal(body.p_items[0].content_id,TEST_MOVIES.watched.imdb_id);watched.push(body.p_items[0]);return null;}
+    throw Error('Unexpected RPC');
+  };
+  await assert.rejects(n.writeTest('save',1,'client'),/limited/);
+  await assert.rejects(n.writeTest('save',3,'client'),/limited/);
+  assert.equal((await n.writeTest('save',2,'client')).result,'confirmed');
+  assert.equal((await n.writeTest('save',2,'client')).result,'already');
+  assert.equal((await n.writeTest('watched',2,'client')).result,'confirmed');
+  assert.equal(calls.filter(c=>c.name.startsWith('sync_push_')).length,2);
+  library.push({content_id:'tt0000000',content_type:'movie',status:'plantowatch'});
+  await assert.rejects(n.writeTest('watched',2,'client'),/other entries/);
+  assert.equal(calls.filter(c=>c.name.startsWith('sync_push_')).length,2);
+});
+test('unconfirmed write fails safely instead of retrying',async()=>{
+  const {Nuvio}=await import('../public/nuvio.js');
+  const n=new Nuvio();let writes=0;
+  n.profiles=async()=>[{profile_index:2,name:'Test'}];n.inspect=async()=>({library:[],watched:[]});
+  n.rpc=async()=>{writes++;return null};
+  await assert.rejects(n.writeTest('save',2,'client'),/not confirmed/);assert.equal(writes,1);
+});

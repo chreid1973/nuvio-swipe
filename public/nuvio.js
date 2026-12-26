@@ -2,6 +2,18 @@
 export const BASE='https://api.nuvio.tv';
 const KEY='sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN';
 export const identities=m=>[m.imdb_id,m.external_ids?.imdb_id,'tmdb:'+m.id].filter(Boolean);
+export const TEST_MOVIES=Object.freeze({
+  save:Object.freeze({id:157336,imdb_id:'tt0816692',title:'Interstellar',release_date:'2014-11-05',overview:'A group of explorers journeys beyond Earth in search of a new home for humanity.',genres:[{name:'Adventure'},{name:'Science Fiction'}]}),
+  watched:Object.freeze({id:603,imdb_id:'tt0133093',title:'The Matrix',release_date:'1999-03-31'})
+});
+export const isTestProfile=p=>Number.isInteger(p?.profile_index)&&p.profile_index>1&&String(p.name||'').trim().toLowerCase()==='test';
+export function testRecordPresent(data,action){
+  const m=TEST_MOVIES[action];if(!m)return false;
+  return (action==='save'?data.library:data.watched).some(r=>r.type==='movie'&&identities(m).includes(r.id)&&r.status===(action==='save'?'plantowatch':'watched')&&(action==='save'||(r.season===null&&r.episode===null)));
+}
+export function allowedTestData(data){
+  return !!data&&data.library.every(r=>r.type==='movie'&&identities(TEST_MOVIES.save).includes(r.id)&&r.status==='plantowatch')&&data.watched.every(r=>r.type==='movie'&&identities(TEST_MOVIES.watched).includes(r.id)&&r.status==='watched'&&r.season===null&&r.episode===null);
+}
 export function mutation(movie, action, profile, client, now=Date.now()){
   if(!['save','watched'].includes(action))throw Error('Unsupported write action');
   const content_id=identities(movie).find(x=>/^tt\d+$/.test(x))||'tmdb:'+movie.id;
@@ -53,15 +65,19 @@ export class Nuvio {
     }
     return out;
   }
-  async write(movie,action,profile,client){
+  async writeTest(action,profile,client){
+    const m=TEST_MOVIES[action];
+    if(!Object.hasOwn(TEST_MOVIES,action)||!m)throw Error('Invalid test action.');
     const profiles=await this.profiles();
-    if(!profiles.some(p=>p.profile_index===profile))throw Error('Profile is locked or unavailable.');
-    const existing=await this.snapshot(profile);
-    if(identities(movie).some(x=>existing.has(x)))return 'already';
-    const {rpc,body}=mutation(movie,action,profile,client);
+    if(!profiles.some(p=>p.profile_index===profile&&isTestProfile(p)))throw Error('Writes are limited to the unlocked, non-primary Test profile.');
+    const existing=await this.inspect(profile);
+    if(!allowedTestData(existing))throw Error('Test profile contains other entries. No write was attempted.');
+    if(testRecordPresent(existing,action))return {result:'already',data:existing};
+    const {rpc,body}=mutation(m,action,profile,client);
+    // Only the explicitly requested fixed test record is sent. No deletion or bulk writes.
     await this.rpc(rpc,body);
-    const check=await this.snapshot(profile,action==='save'?'library':'watched_items');
-    if(!identities(movie).some(x=>check.has(x)))throw Error('Write not confirmed. Check Nuvio before retrying.');
-    return 'confirmed';
+    const data=await this.inspect(profile);
+    if(!testRecordPresent(data,action))throw Error('Write not confirmed. Check Nuvio and refresh profile data before trying again.');
+    return {result:'confirmed',data};
   }
 }
