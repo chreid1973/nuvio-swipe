@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {discoveryParams} from '../worker.js';
+import {mutation,identities} from '../public/nuvio.js';
+const url=q=>new URL('https://example.test/api/discover?'+q);
+test('discovery excludes adult and future releases, validates input',()=>{const p=discoveryParams(url('mode=new&genre=28&page=2'));assert.equal(p.get('include_adult'),'false');assert.equal(p.get('with_genres'),'28');assert.equal(p.get('page'),'2');assert.ok(p.get('primary_release_date.gte'));assert.throws(()=>discoveryParams(url('mode=x')));assert.throws(()=>discoveryParams(url('page=501')));});
+test('decade and classic constraints',()=>{const p=discoveryParams(url('mode=classic&decade=1980'));assert.equal(p.get('primary_release_date.gte'),'1980-01-01');assert.equal(p.get('primary_release_date.lte'),'1989-12-31');assert.throws(()=>discoveryParams(url('mode=classic&decade=2020')));});
+const movie={id:123,external_ids:{imdb_id:'tt0123456'},title:'Example',vote_average:8,genres:[{name:'Drama'}]};
+test('plan writes expected Nuvio fields, does not mislabel TMDB as IMDb',()=>{const x=mutation(movie,'save',2,'client',1234);assert.equal(x.rpc,'sync_push_library_items');assert.equal(x.body.p_profile_id,2);assert.equal(x.body.p_items[0].status,'plantowatch');assert.equal(x.body.p_items[0].content_id,'tt0123456');assert.equal(x.body.p_items[0].imdb_rating,null);assert.deepEqual(identities(movie),['tt0123456','tmdb:123']);});
+test('watched writes movie with null episode and season',()=>{const x=mutation(movie,'watched',1,'client',1234);assert.equal(x.rpc,'sync_push_watched_items');assert.deepEqual(x.body.p_items[0],{content_id:'tt0123456',content_type:'movie',title:'Example',season:null,episode:null,watched_at:1234});});
