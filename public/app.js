@@ -1,7 +1,8 @@
-import {Nuvio,identities,isTestProfile,allowedTestData,testRecordPresent,TEST_MOVIES} from './nuvio.js?v=0.1.3';
+import {Nuvio,identities,isTestProfile} from './nuvio.js?v=0.1.4';
 const $=id=>document.getElementById(id), nuvio=new Nuvio();
 const load=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const demoGenres={28:'Action',35:'Comedy',18:'Drama',878:'Science Fiction',80:'Crime'};
 const demo=[
 {id:157336,poster_path:'/yQvGrMoipbRoddT0ZR8tPoR7NfX.jpg',imdb_id:'tt0816692',title:'Interstellar',release_date:'2014-11-05',overview:'A group of explorers journeys beyond Earth in search of a new home for humanity.',genre_ids:[878,18]},
 {id:120467,poster_path:'/eWdyYQreja6JGCzqHWXpWHDrrPo.jpg',imdb_id:'tt2278388',title:'The Grand Budapest Hotel',release_date:'2014-03-07',overview:'A hotel concierge and his young protégé are swept into an unexpected adventure.',genre_ids:[35,18]},
@@ -9,12 +10,13 @@ const demo=[
 {id:329,poster_path:'/oU7Oq2kFAAlGqbU4VoAE36g4hoI.jpg',imdb_id:'tt0107290',title:'Jurassic Park',release_date:'1993-06-11',overview:'A visit to an extraordinary island theme park turns into a fight for survival.',genre_ids:[28,878]},
 {id:550,poster_path:'/jSziioSwPVrOy9Yow3XhWIBDjq1.jpg',imdb_id:'tt0137523',title:'Fight Club',release_date:'1999-10-15',overview:'An insomniac meets an unconventional stranger and begins questioning his own life.',genre_ids:[18]},
 {id:680,poster_path:'/vQWk5YBFWF4bZaofAbv0tShwBvQ.jpg',imdb_id:'tt0110912',title:'Pulp Fiction',release_date:'1994-10-14',overview:'Several intertwined stories unfold in the Los Angeles criminal underworld.',genre_ids:[18,80]}
-].map(m=>({...m,demo:true}));
+].map(m=>({...m,demo:true,genres:m.genre_ids.map(id=>({name:demoGenres[id]})).filter(g=>g.name)}));
 let skipped=new Set(load('ns-skipped',[])), guest=load('ns-guest',{}), count=load('ns-count',0), client=load('ns-client',null);
 if(!client){client='nuvio-swipe-'+crypto.randomUUID();store('ns-client',client);}
 let live=false,profile=null,profileName="",profileData=null,writeBusy=false,dataPage=0,exclude=new Set(),queue=[],current=null,page=1,total=1,busy=false,undo=null,generation=0;
+const canWrite=()=>isTestProfile({profile_index:profile,name:profileName});
 const status=s=>{$('status').textContent=s};
-const enable=()=>{for(const id of ['watched','skip','save','details'])$(id).disabled=busy||!current||!!profile&&['watched','save'].includes(id);$('undo').disabled=busy||!undo;$('connect').disabled=busy;for(const id of ['mode','genre','decade','reset','retry','openfilters','applyfilters'])$(id).disabled=busy;};
+const enable=()=>{for(const id of ['watched','skip','save','details'])$(id).disabled=busy||!current||!!profile&&!canWrite()&&['watched','save'].includes(id);$('undo').disabled=busy||!undo;$('connect').disabled=busy;for(const id of ['mode','genre','decade','reset','retry','openfilters','applyfilters'])$(id).disabled=busy;};
 function draw(){
   $('count').textContent=count;
   $('title').textContent=current?.title||'No more movies';
@@ -64,11 +66,22 @@ async function restart(){
   try{await next(gen);}finally{if(gen===generation){busy=false;draw();}}
 }
 async function action(type){
-  if(busy||!current)return;if(profile&&type!=='skip'){status('Use the isolated write test in View Nuvio data. Discovery cards cannot write yet.');return;}const m=current;busy=true;enable();undo=null;
+  if(busy||writeBusy||!current)return;
+  if(profile&&type!=='skip'&&!canWrite()){status('This profile is read-only. Use the Test profile to try syncing.');return;}
+  const m=current;
+  if(profile&&type!=='skip'&&!window.confirm((type==='save'?'Add to Plan to Watch: ':'Mark as watched: ')+m.title+' on '+profileName+'?'))return;
+  busy=true;enable();undo=null;
   try{
     if(type==='skip'){skipped.add(m.id);store('ns-skipped',[...skipped]);undo={m,type};status('Skipped on this device.');}
     else if(!profile){guest[m.id]=type;store('ns-guest',guest);undo={m,type};status(type==='save'?'Saved locally in guest mode.':'Marked watched locally in guest mode.');}
 
+    else {
+      status('Syncing with Nuvio…');
+      const {result,data}=await nuvio.writeMovie(m,type,profile,client);
+      applyData(data);
+      if(result==='already'){status('Already in Nuvio. No changes made.');await next();return;}
+      status(type==='save'?'Added to Plan to Watch in Nuvio.':'Marked watched in Nuvio.');
+    }
     count++;store('ns-count',count);await next();
   }catch(e){status(e.message+' No local swipe recorded. If a request was sent, check Nuvio before retrying.');}
   finally{busy=false;draw();}
@@ -84,12 +97,14 @@ card.addEventListener('pointermove',e=>{if(!start)return;let dx=e.clientX-start.
 function end(e,commit){if(!start)return;let dx=e.clientX-start.x,dy=e.clientY-start.y;start=null;card.style.transform='';$('cue').textContent='';if(!commit||Math.max(Math.abs(dx),Math.abs(dy))<65)return;if(Math.abs(dx)>Math.abs(dy))action(dx>0?'save':'watched');else if(dy>0)action('skip');else $('details').click();}
 card.addEventListener('pointerup',e=>end(e,true));card.addEventListener('pointercancel',e=>end(e,false));
 document.addEventListener('keydown',e=>{if(e.target!==card||busy||!current)return;const fn={ArrowLeft:()=>action('watched'),ArrowRight:()=>action('save'),ArrowDown:()=>action('skip'),ArrowUp:()=>$('details').click()}[e.key];if(fn){e.preventDefault();fn();}});
-$('connect').onclick=()=>{if(profile){nuvio.logout();profile=null;profileData=null;profileName='';exclude.clear();$('datarows').replaceChildren();$('writestatus').textContent='';$('viewdata').hidden=true;$('connect').textContent='Connect Nuvio';$('connection').textContent='Guest mode';restart();return;}$('loginform').hidden=false;$('profiles').hidden=true;$('loginstatus').textContent='';$('login').showModal();};
+$('connect').onclick=()=>{if(profile){nuvio.logout();profile=null;profileData=null;profileName='';exclude.clear();$('datarows').replaceChildren();$('viewdata').hidden=true;$('connect').textContent='Connect Nuvio';$('connection').textContent='Guest mode';restart();return;}$('loginform').hidden=false;$('profiles').hidden=true;$('loginstatus').textContent='';$('login').showModal();};
 $('close').onclick=()=>$('login').close();
 $('login').addEventListener('close',()=>{$('email').value='';$('password').value='';if(!profile)nuvio.logout();});
 $('loginform').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;$('loginstatus').textContent='Signing in…';try{await nuvio.login($('email').value,$('password').value);$('password').value='';$('loginstatus').textContent='Signed in. Reading unlocked profiles…';const profiles=await nuvio.profiles();if(!$('login').open){nuvio.logout();return;}if(!profiles.length)throw Error('No unlocked profiles available.');$('profile').replaceChildren(...profiles.map(p=>new Option(p.name||'Profile '+p.profile_index,p.profile_index)));$('loginform').hidden=true;$('profiles').hidden=false;$('loginstatus').textContent='';}catch(e){nuvio.logout();$('loginstatus').textContent=e.message+' If browser access is blocked, use guest mode.';}finally{b.disabled=false;$('password').value='';}};
 function renderData(){
-  const d=profileData;if(!d)return;const test=isTestProfile({name:profileName,profile_index:profile});$('datamode').textContent=test?'Test mode • Each write requires confirmation.':'Read-only • Titles stay in this browser session.';$('writepanel').hidden=!test;const allowed=test&&allowedTestData(d);$('testsave').disabled=writeBusy||!allowed||testRecordPresent(d,'save');$('testwatched').disabled=writeBusy||!allowed||testRecordPresent(d,'watched');$('testsave').querySelector('span').textContent=testRecordPresent(d,'save')?'Confirmed in library':'Add to Plan to Watch';$('testwatched').querySelector('span').textContent=testRecordPresent(d,'watched')?'Confirmed in watched history':'Mark as Watched';if(test&&!allowed)$('writestatus').textContent='This Test profile contains other data. Writes are blocked.';
+  const d=profileData;if(!d)return;const test=canWrite();
+  $('datamode').textContent=test?'Test mode • Swipe actions require confirmation.':'Read-only • Titles stay in this browser session.';
+  $('writepanel').hidden=!test;
   $('datatitle').textContent=profileName+' – Nuvio data';
   $('librarycount').textContent=d.library.length;
   $('watchedcount').textContent=d.watched.length;
@@ -109,27 +124,11 @@ function renderData(){
   $('prevdata').disabled=dataPage===0;$('nextdata').disabled=dataPage>=pages-1;
 }
 function applyData(d){profileData=d;exclude=new Set([...d.library,...d.watched].filter(r=>r.type==='movie'&&r.id).map(r=>r.id));dataPage=0;renderData();}
-$('viewdata').onclick=()=>{if(!profileData)return;renderData();$('data').showModal();};
+$('viewdata').onclick=()=>{if(!profileData||busy||writeBusy)return;renderData();$('data').showModal();};
 $('closedata').onclick=()=>{if(!writeBusy)$('data').close();};$('data').addEventListener('cancel',e=>{if(writeBusy)e.preventDefault();});
 $('datatype').onchange=$('dataquery').oninput=()=>{dataPage=0;renderData();};
 $('prevdata').onclick=()=>{dataPage=Math.max(0,dataPage-1);renderData();};
 $('nextdata').onclick=()=>{dataPage++;renderData();};
-$('refreshdata').onclick=async()=>{const id=profile;if(!id||writeBusy)return;$('refreshdata').disabled=true;$('dataerror').textContent='Reading profile…';try{const d=await nuvio.inspect(id);if(profile===id){applyData(d);$('dataerror').textContent='Refresh complete.';}}catch(e){$('dataerror').textContent=e.message;}finally{$('refreshdata').disabled=false;}};
-async function runWriteTest(action){
-  if(writeBusy||!profile||!isTestProfile({profile_index:profile,name:profileName})||!allowedTestData(profileData)||testRecordPresent(profileData,action))return;
-  const verb=action==='save'?'Add to Plan to Watch':'Mark as Watched';
-  if(!window.confirm(verb+': '+TEST_MOVIES[action].title+' on the Test profile? This will change Nuvio.'))return;
-  const target=profile;writeBusy=true;$('closedata').disabled=true;$('refreshdata').disabled=true;renderData();
-  $('writestatus').textContent='Writing the test movie, then checking Nuvio…';
-  try{
-    const {result,data}=await nuvio.writeTest(action,target,client);
-    if(profile!==target)return;
-    applyData(data);$('datatype').value=action==='save'?'library':'watched';$('dataquery').value='';dataPage=0;renderData();
-    $('writestatus').textContent=(result==='already'?'Already present in Nuvio: ':'Nuvio read-back confirmed: ')+TEST_MOVIES[action].title+' — '+verb+'. Check the Test profile in the official app.';
-  }catch(e){$('writestatus').textContent=e.message+' Check the official Test profile and refresh before retrying.';}
-  finally{writeBusy=false;$('closedata').disabled=false;$('refreshdata').disabled=false;renderData();}
-}
-$('testsave').onclick=()=>runWriteTest('save');
-$('testwatched').onclick=()=>runWriteTest('watched');
-$('activate').onclick=async()=>{$('activate').disabled=true;$('loginstatus').textContent='Reading library and watched records…';try{const id=Number($('profile').value);const name=$('profile').selectedOptions[0].textContent;const data=await nuvio.inspect(id);if(!$('login').open)return;profile=id;profileName=name;applyData(data);$('connection').textContent=(isTestProfile({profile_index:id,name})?'Test mode • ':'Read-only • ')+name;$('connect').textContent='Disconnect';$('viewdata').hidden=false;$('login').close();$('data').showModal();restart();}catch(e){$('loginstatus').textContent=e.message;}finally{$('activate').disabled=false;}};
+$('refreshdata').onclick=async()=>{const id=profile;if(!id||writeBusy||busy)return;writeBusy=true;$('closedata').disabled=true;$('refreshdata').disabled=true;$('dataerror').textContent='Reading profile…';try{const d=await nuvio.inspect(id);if(profile===id){applyData(d);$('dataerror').textContent='Refresh complete.';if(current&&filtered(current))await restart();}}catch(e){$('dataerror').textContent=e.message;}finally{writeBusy=false;$('closedata').disabled=false;$('refreshdata').disabled=false;}};
+$('activate').onclick=async()=>{$('activate').disabled=true;$('loginstatus').textContent='Reading library and watched records…';try{const id=Number($('profile').value);const name=$('profile').selectedOptions[0].textContent;const data=await nuvio.inspect(id);if(!$('login').open)return;profile=id;profileName=name;applyData(data);$('connection').textContent=(isTestProfile({profile_index:id,name})?'Test sync • ':'Read-only • ')+name;$('connect').textContent='Disconnect';$('viewdata').hidden=false;$('login').close();$('data').showModal();restart();}catch(e){$('loginstatus').textContent=e.message;}finally{$('activate').disabled=false;}};
 try{live=(await api('health')).tmdb===true;}catch{}$('source').textContent=live?'TMDB discovery':'Preview · TMDB not configured';await restart();

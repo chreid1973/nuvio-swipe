@@ -1,9 +1,11 @@
 // Published client key from 3HPM's existing Library Catalog integration. Not a secret.
 export const BASE='https://api.nuvio.tv';
 const KEY='sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN';
-export const identities=m=>[m.imdb_id,m.external_ids?.imdb_id,'tmdb:'+m.id].filter(Boolean);
+export const identities=m=>[m.imdb_id,m.external_ids?.imdb_id,Number.isSafeInteger(m.id)&&m.id>0?'tmdb:'+m.id:null].filter(x=>typeof x==='string'&&/^(tt\d+|tmdb:[1-9]\d*)$/.test(x));
+export const existingMovie=(data,m)=>[...data.library,...data.watched].some(r=>r.type==='movie'&&identities(m).includes(r.id));
+export const confirmedMovie=(data,m,action)=>(action==='save'?data.library:data.watched).some(r=>r.type==='movie'&&identities(m).includes(r.id)&&r.status===(action==='save'?'plantowatch':'watched')&&(action==='save'||(r.season===null&&r.episode===null)));
 export const TEST_MOVIES=Object.freeze({
-  save:Object.freeze({id:157336,imdb_id:'tt0816692',title:'Interstellar',release_date:'2014-11-05',overview:'A group of explorers journeys beyond Earth in search of a new home for humanity.',genres:[{name:'Adventure'},{name:'Science Fiction'}]}),
+  save:Object.freeze({id:157336,imdb_id:'tt0816692',title:'Interstellar',poster_path:'/yQvGrMoipbRoddT0ZR8tPoR7NfX.jpg',release_date:'2014-11-05',overview:'A group of explorers journeys beyond Earth in search of a new home for humanity.',genres:[{name:'Adventure'},{name:'Science Fiction'}]}),
   watched:Object.freeze({id:603,imdb_id:'tt0133093',title:'The Matrix',release_date:'1999-03-31'})
 });
 export const isTestProfile=p=>Number.isInteger(p?.profile_index)&&p.profile_index>1&&String(p.name||'').trim().toLowerCase()==='test';
@@ -16,8 +18,11 @@ export function allowedTestData(data){
 }
 export function mutation(movie, action, profile, client, now=Date.now()){
   if(!['save','watched'].includes(action))throw Error('Unsupported write action');
-  const content_id=identities(movie).find(x=>/^tt\d+$/.test(x))||'tmdb:'+movie.id;
-  const item=action==='save'?{content_id,content_type:'movie',name:movie.title,poster:movie.poster_path?'https://image.tmdb.org/t/p/w500'+movie.poster_path:null,poster_shape:'POSTER',background:movie.backdrop_path?'https://image.tmdb.org/t/p/w1280'+movie.backdrop_path:null,description:movie.overview||null,release_info:movie.release_date?.slice(0,4)||null,imdb_rating:null,genres:(movie.genres||[]).map(g=>g.name),addon_base_url:null,added_at:now,status:'plantowatch',status_updated_at:now}:{content_id,content_type:'movie',title:movie.title,season:null,episode:null,watched_at:now};
+  const ids=identities(movie);
+  if(!ids.length||typeof movie.title!=='string'||!movie.title.trim())throw Error('Movie is missing a valid ID or title.');
+  const content_id=ids.find(x=>/^tt\d+$/.test(x))||ids[0];
+  const image=(path,size)=>typeof path==='string'&&/^\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(path)?'https://image.tmdb.org/t/p/'+size+path:null;
+  const item=action==='save'?{content_id,content_type:'movie',name:movie.title,poster:image(movie.poster_path,'w500'),poster_shape:'POSTER',background:image(movie.backdrop_path,'w1280'),description:movie.overview||null,release_info:movie.release_date?.slice(0,4)||null,imdb_rating:null,genres:(movie.genres||[]).map(g=>g.name),addon_base_url:null,added_at:now,status:'plantowatch',status_updated_at:now}:{content_id,content_type:'movie',title:movie.title,season:null,episode:null,watched_at:now};
   return {rpc:action==='save'?'sync_push_library_items':'sync_push_watched_items',body:{p_items:[item],p_profile_id:profile,p_origin_client_id:client}};
 }
 export class Nuvio {
@@ -64,6 +69,18 @@ export class Nuvio {
       for(const r of rows)if(r.content_type==='movie'&&typeof r.content_id==='string'&&(!only||kind!=='library'||r.status==='plantowatch'))out.add(r.content_id);
     }
     return out;
+  }
+  async writeMovie(movie,action,profile,client){
+    const {rpc,body}=mutation(movie,action,profile,client);
+    const profiles=await this.profiles();
+    if(!profiles.some(p=>p.profile_index===profile&&isTestProfile(p)))throw Error('Writes are limited to the unlocked, non-primary Test profile.');
+    const existing=await this.inspect(profile);
+    if(existingMovie(existing,movie))return {result:'already',data:existing};
+    // One new record only; never replace an existing movie in either list.
+    await this.rpc(rpc,body);
+    const data=await this.inspect(profile);
+    if(!confirmedMovie(data,movie,action))throw Error('Write not confirmed. Check Nuvio and refresh profile data before trying again.');
+    return {result:'confirmed',data};
   }
   async writeTest(action,profile,client){
     const m=TEST_MOVIES[action];

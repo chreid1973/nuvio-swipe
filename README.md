@@ -1,6 +1,6 @@
 # Nuvio Swipe by 3 Hole Punch Media
 
-v0.1.3 mobile layout redesign with isolated write test. A mobile-first movie discovery companion, inspired by a community request. Independent of Nuvio.
+v0.1.4 Test profile swipe sync. A mobile-first movie discovery companion, inspired by a community request. Independent of Nuvio.
 
 ## Fastest deployment
 
@@ -22,7 +22,7 @@ This first build serves the static frontend and API from one Cloudflare Worker, 
 3. Configure Cloudflare Access for the entire Worker hostname before entering Nuvio credentials. Restrict access to your own email while testing.
 4. Open the Worker page. Confirm live discovery is shown, and that movie posters load. Guest mode does not contact Nuvio. When no TMDB secret is configured, a small local demo is available instead.
 
-## Isolated Nuvio write test (v0.1.2)
+## Historical isolated Nuvio write test (v0.1.2–0.1.3)
 
 No TMDB token is needed. Connect to your Nuvio account, choose a non-primary unlocked profile named Test, then open Read profile data. All other profiles are read-only in the UI. The Test profile must be empty or contain only the two expected test records.
 
@@ -34,11 +34,15 @@ Cards remain read-only while connected. No arbitrary movie or bulk writes are ex
 
 The discovery card fills the available dynamic viewport and its action controls stay below the card, rather than below a scrolling page. Discovery settings are grouped in a dialog. Six sample movie poster paths come from the corresponding public TMDB movie pages; live discovery still requires TMDB_TOKEN. Nuvio profile inspection and the guarded v0.1.2 write test are unchanged.
 
+## Test profile swipe sync (v0.1.4)
+
+The maintainer confirmed the original isolated writes in the official Nuvio app. Connect and choose the unlocked non-primary profile named Test, then close the profile data dialog. Watched and Plan to Watch now write the current movie after explicit confirmation and read-back. The old fixed-film buttons have been retired. Skip and guest mode remain local. Other profiles remain read-only. Saved movie records include available poster, background, description, year and genre metadata. Existing saved or watched records are excluded and never intentionally overwritten; simultaneous changes from other clients cannot be made atomic by this prototype. Existing test records are not updated automatically. Undo is only available for local decisions; remove or change synced entries in Nuvio itself.
+
 ## Behavior and limitations
 
-In guest mode, right swipe saves locally, left marks watched locally, down skips locally, and up opens details. When connected, discovery cards only read Nuvio data; save/watched gestures and buttons are blocked. The separate isolated write panel is available only for the Test profile. Buttons and keyboard arrows mirror the gestures. Skip persists on this browser. Guest decisions persist locally and are not uploaded when connecting. Live discovery has release/genre/decade filters and a shuffled discovery mode (not uniformly random across TMDB). Existing saved/watched movies are filtered using IMDb and/or TMDB IDs returned by TMDB. Existing library items are not overwritten. Movies only. No streams, downloads or external tracker writes.
+In guest mode, right swipe saves locally, left marks watched locally, down skips locally, and up opens details. When connected to Test, discovery cards can sync new movie records after confirmation. Other profiles are read-only. Buttons and keyboard arrows mirror the gestures. Skip persists on this browser. Guest decisions persist locally and are not uploaded when connecting. Live discovery has release/genre/decade filters and a shuffled discovery mode (not uniformly random across TMDB). Existing saved/watched movies are filtered using IMDb and/or TMDB IDs returned by TMDB. Existing library items are not overwritten. Movies only. No streams, downloads or external tracker writes.
 
-The Nuvio RPC names and data fields are based on the official Android TV project's dev source as inspected in December 2026: SupabaseLibrarySyncRemoteDataSource.kt, WatchedItemsSyncService.kt, SyncClientIdentity.kt, TrackingWrites.kt, ProfileSyncService.kt, and SupabaseModels.kt. Login endpoint and public client key are from 3HPM's Nuvio Library Catalog integration. API calls are not officially documented for third parties and may change. Native library/watch-history interactions, alias deduplication, server CORS, profile lock handling, and synchronization to Nuvio clients need live testing. Concurrent external writes cannot be made atomic with our read-before-write approach. Tokens are not persisted or refreshed; reconnect after expiry. v0.1.1 read-only retrieval was successfully tested with a populated and an empty profile by the maintainer. v0.1.2 write operations have not yet been tested against a live account.
+The Nuvio RPC names and data fields are based on the official Android TV project's dev source as inspected in December 2026: SupabaseLibrarySyncRemoteDataSource.kt, WatchedItemsSyncService.kt, SyncClientIdentity.kt, TrackingWrites.kt, ProfileSyncService.kt, and SupabaseModels.kt. Login endpoint and public client key are from 3HPM's Nuvio Library Catalog integration. API calls are not officially documented for third parties and may change. Native library/watch-history interactions, alias deduplication, server CORS, profile lock handling, and synchronization to Nuvio clients need live testing. Concurrent external writes cannot be made atomic with our read-before-write approach. Tokens are not persisted or refreshed; reconnect after expiry. v0.1.1 read-only retrieval was successfully tested with a populated and an empty profile by the maintainer. The maintainer confirmed v0.1.2 writes in the official app; v0.1.4 arbitrary movie swipes still need live testing.
 
 Before public launch: confirm Nuvio's permission for the integration, complete security/privacy and mobile browser review, implement the approved TMDB attribution logo per their branding requirements, verify live profile isolation, configure production abuse protection, and decide whether to support external tracking providers and optional personal TMDB keys. The API proxy has limited endpoints, a short cache and a rate limit; not a complete abuse defense.
 

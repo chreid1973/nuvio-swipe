@@ -56,3 +56,45 @@ test('unconfirmed write fails safely instead of retrying',async()=>{
   n.rpc=async()=>{writes++;return null};
   await assert.rejects(n.writeTest('save',2,'client'),/not confirmed/);assert.equal(writes,1);
 });
+
+test('swipe saves metadata and only one new movie; matching aliases and watched movies are not overwritten',async()=>{
+  const {Nuvio}=await import('../public/nuvio.js');
+  const n=new Nuvio(),library=[],watched=[],writes=[];
+  n.rpc=async(name,body)=>{
+    if(name==='sync_pull_profiles')return [{profile_index:1,name:'Test'},{profile_index:2,name:'Test'},{profile_index:3,name:'Other'},{profile_index:4,name:'Test'}];
+    if(name==='sync_pull_profile_locks')return [{profile_index:4,pin_enabled:true}];
+    assert.equal(body.p_profile_id,2);
+    if(name==='sync_pull_library')return library;
+    if(name==='sync_pull_watched_items')return watched;
+    if(name==='sync_push_library_items'){writes.push(body);library.push(...body.p_items);return null;}
+    if(name==='sync_push_watched_items'){writes.push(body);watched.push(...body.p_items);return null;}
+    throw Error('Unexpected RPC');
+  };
+  const a={id:123,title:'Example',imdb_id:'tt0123456',poster_path:'/poster.jpg',backdrop_path:'/backdrop.jpg',overview:'Synopsis',release_date:'2010-01-01',genres:[{name:'Drama'}]};
+  const b={id:456,title:'Another',imdb_id:'tt0123457'};
+  for(const profile of [1,3,4])await assert.rejects(n.writeMovie(a,'save',profile,'client'),/limited/);
+  assert.equal(writes.length,0);
+  assert.equal((await n.writeMovie(a,'save',2,'client')).result,'confirmed');
+  assert.equal(writes[0].p_items.length,1);
+  assert.equal(library[0].poster,'https://image.tmdb.org/t/p/w500/poster.jpg');
+  assert.equal(library[0].background,'https://image.tmdb.org/t/p/w1280/backdrop.jpg');
+  assert.equal(library[0].release_info,'2010');
+  assert.deepEqual(library[0].genres,['Drama']);
+  assert.equal((await n.writeMovie(a,'watched',2,'client')).result,'already');
+  assert.equal((await n.writeMovie(b,'watched',2,'client')).result,'confirmed');
+  assert.equal((await n.writeMovie(b,'save',2,'client')).result,'already');
+  library.push({content_id:'tmdb:789',content_type:'movie',status:'watching'});
+  assert.equal((await n.writeMovie({id:789,imdb_id:'tt1237890',title:'Alias'},'save',2,'client')).result,'already');
+  assert.equal(writes.length,2);
+});
+test('swipe rejects missing IDs, unsupported actions and unconfirmed writes',async()=>{
+  const {Nuvio}=await import('../public/nuvio.js');
+  const n=new Nuvio();let writes=0;
+  n.profiles=async()=>[{profile_index:2,name:'Test'}];n.inspect=async()=>({library:[],watched:[]});
+  n.rpc=async()=>{writes++;return null;};
+  await assert.rejects(n.writeMovie({title:'No ID'},'save',2,'client'),/valid ID/);
+  await assert.rejects(n.writeMovie(movie,'skip',2,'client'),/Unsupported/);
+  assert.equal(writes,0);
+  await assert.rejects(n.writeMovie(movie,'watched',2,'client'),/not confirmed/);
+  assert.equal(writes,1);
+});
