@@ -8,3 +8,21 @@ test('decade and classic constraints',()=>{const p=discoveryParams(url('mode=cla
 const movie={id:123,external_ids:{imdb_id:'tt0123456'},title:'Example',vote_average:8,genres:[{name:'Drama'}]};
 test('plan writes expected Nuvio fields, does not mislabel TMDB as IMDb',()=>{const x=mutation(movie,'save',2,'client',1234);assert.equal(x.rpc,'sync_push_library_items');assert.equal(x.body.p_profile_id,2);assert.equal(x.body.p_items[0].status,'plantowatch');assert.equal(x.body.p_items[0].content_id,'tt0123456');assert.equal(x.body.p_items[0].imdb_rating,null);assert.deepEqual(identities(movie),['tt0123456','tmdb:123']);});
 test('watched writes movie with null episode and season',()=>{const x=mutation(movie,'watched',1,'client',1234);assert.equal(x.rpc,'sync_push_watched_items');assert.deepEqual(x.body.p_items[0],{content_id:'tt0123456',content_type:'movie',title:'Example',season:null,episode:null,watched_at:1234});});
+
+test('read-only profile inspection returns library and watched data without mutations', async()=>{
+  const {Nuvio}=await import('../public/nuvio.js');
+  const n=new Nuvio(),calls=[];
+  n.rpc=async(name,body)=>{calls.push({name,body});switch(name){
+    case 'sync_pull_profiles':return [{profile_index:2,name:'Test'},{profile_index:3,name:'Locked'}];
+    case 'sync_pull_profile_locks':return [{profile_index:3,pin_enabled:true}];
+    case 'sync_pull_library':return [{content_id:'tt123',content_type:'movie',name:'Example',status:'plantowatch',private_field:'not returned'}];
+    case 'sync_pull_watched_items':return [{content_id:'tt456',content_type:'series',title:'Series',season:1,episode:2}];
+    default:throw Error('Unexpected RPC');
+  }};
+  const result=await n.inspect(2);
+  assert.equal(result.library[0].title,'Example');assert.equal(result.library[0].status,'plantowatch');assert.equal(result.library[0].private_field,undefined);
+  assert.equal(result.watched[0].episode,2);
+  assert.ok(calls.every(c=>c.name.startsWith('sync_pull_')));
+  assert.equal(calls.find(c=>c.name==='sync_pull_library').body.p_profile_id,2);
+  await assert.rejects(n.inspect(3),/locked or unavailable/);
+});
